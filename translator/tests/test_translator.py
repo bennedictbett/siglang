@@ -1,0 +1,120 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.gloss import Sign, normalize_signs
+from app.llm import LLMTranslator, Settings, TranslationError
+from app.main import create_app
+from app.prompt import FEW_SHOTS, build_messages
+from app.vocab import DEFAULT_LEXICON, load_vocabulary
+
+
+def test_normalize_signs():
+    raw = [
+        Sign(gloss="your", nmm="Brow-Down"),
+        Sign(gloss="name", nmm="wink"),
+        Sign(gloss="my-friend", nmm="brow-up"),
+        Sign(gloss="thank-you"),
+        Sign(gloss="i"),
+    ]
+    assert normalize_signs(raw) == [
+        Sign(gloss="YOU", nmm="brow-down"),
+        Sign(gloss="NAME"),
+        Sign(gloss="MY", nmm="brow-up"),
+        Sign(gloss="FRIEND", nmm="brow-up"),
+        Sign(gloss="THANK-YOU"),
+        Sign(gloss="ME"),
+    ]
+
+
+def test_few_shots_are_already_normalized():
+    for spoken, signs in FEW_SHOTS:
+        assert normalize_signs(signs) == signs, spoken
+
+
+def test_build_messages_layout():
+    msgs = build_messages(["NAME", "YOU"], "hi there")
+    assert len(msgs) == 2 + 2 * len(FEW_SHOTS)
+    assert msgs[0]["role"] == "system" and "NAME, YOU" in msgs[0]["content"]
+    assert msgs[-1] == {"role": "user", "content": "hi there"}
+    assert json.loads(msgs[2]["content"]) == {"signs": [{"gloss": "HELLO"}, {"gloss": "MY"}, {"gloss": "NAME"}, {"gloss": "JESSE"}]}
+    assert json.loads(msgs[-2]["content"]) == {"signs": []}
+
+
+def test_vocabulary_comes_from_the_lexicon():
+    assert DEFAULT_LEXICON.exists()
+    vocab = load_vocabulary()
+    assert {"HELLO", "THANK-YOU", "WHAT"} <= set(vocab)
+    assert vocab == sorted(vocab)
+
+
+def test_missing_lexicon_gives_empty_vocabulary(tmp_path):
+    assert load_vocabulary(tmp_path / "nope.ts") == []
+
+
+class FakeClient:
+    def __init__(self, content=None, error=None):
+        self.calls = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+        self._content, self._error = content, error
+
+    async def _create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error:
+            raise self._error
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=self._content))])
+
+
+SETTINGS = Settings("https://x", "k", "v", "gpt")
+
+
+async def test_llm_translator_parses_and_normalizes():
+    client = FakeClient('{"signs":[{"gloss":"you","nmm":"brow-down"},{"gloss":"what","nmm":"brow-down"}]}')
+    tr = LLMTranslator(SETTINGS, ["YOU"], client=client)
+    assert await tr.translate("What about you?") == [Sign(gloss="YOU", nmm="brow-down"), Sign(gloss="WHAT", nmm="brow-down")]
+    call = client.calls[0]
+    assert call["model"] == "gpt" and call["temperature"] == 0 and call["messages"][-1]["content"] == "What about you?"
+
+
+async def test_llm_translator_skips_blank_input():
+    client = FakeClient("{}")
+    assert await LLMTranslator(SETTINGS, [], client=client).translate("  ") == []
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("client", [FakeClient("not json"), FakeClient('{"nope":1}'), FakeClient(error=RuntimeError("boom"))])
+async def test_llm_translator_errors_are_wrapped(client):
+    with pytest.raises(TranslationError):
+        await LLMTranslator(SETTINGS, [], client=client).translate("hello")
+
+
+class StubTranslator:
+    def __init__(self, result=None, error=None):
+        self.result, self.error = result, error
+
+    async def translate(self, text):
+        if self.error:
+            raise self.error
+        return self.result
+
+
+def test_api_translate_omits_missing_nmm():
+    stub = StubTranslator([Sign(gloss="HELLO"), Sign(gloss="WHAT", nmm="brow-down")])
+    r = TestClient(create_app(stub)).post("/translate", json={"text": "hi"})
+    assert r.status_code == 200
+    assert r.json() == {"signs": [{"gloss": "HELLO"}, {"gloss": "WHAT", "nmm": "brow-down"}]}
+
+
+def test_api_error_mapping():
+    c = TestClient(create_app(StubTranslator(error=TranslationError("bad"))))
+    assert c.post("/translate", json={"text": "hi"}).status_code == 502
+    assert c.post("/translate", json={}).status_code == 422
+
+
+def test_api_unconfigured_returns_503(monkeypatch):
+    monkeypatch.setattr("app.main.default_translator", lambda: None)
+    c = TestClient(create_app())
+    assert c.get("/health").json() == {"ok": True, "configured": False}
+    assert c.post("/translate", json={"text": "hi"}).status_code == 503

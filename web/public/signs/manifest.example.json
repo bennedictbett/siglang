@@ -1,0 +1,12 @@
+{
+  "signer": "Name or credit of the signer",
+  "clips": {
+    "HELLO": { "src": "hello.mp4", "start": 0.2, "end": 1.4 },
+    "THANK-YOU": { "src": "thank-you.mp4" },
+    "NOT": { "src": "not.mp4" }
+  },
+  "letters": {
+    "A": { "src": "letters/a.mp4" },
+    "B": { "src": "letters/b.mp4" }
+  }
+}

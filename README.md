@@ -36,9 +36,19 @@ npm run dev -- --port 5180   # http://localhost:5180 (proxies /api to :8080)
 
 Production: `cd web && npm run build`, then `go run .` in `server/` serves `web/dist` on :8080.
 
-Tests: `cd server && go test ./...` · `cd translator && python -m pytest` · Typecheck: `cd web && npm run typecheck`
+Tests: `cd server && go test ./...` · `cd translator && python -m pytest` · `cd web && npm test` · Typecheck: `cd web && npm run typecheck`
 
-Translation eval (calls Azure, needs the same `.env`): `cd translator && python -m eval.run`. It scores `eval/cases.json` against the live prompt/model and compares with `eval/baseline.json`. Use `--tag question` for a subset, `--fail-under 0.9` to gate on `exact_full`, and `--update-baseline` to accept a run. The expected answers are not signer-verified.
+## Signer videos mode (real signs)
+
+The UI has a **Signer** switch: *3D avatar* (animated from hand-authored sign data, not verified KSL) or *Signer videos*, which plays
+recorded clips of a real signer back to back, one per gloss. Every sign is exactly what was recorded.
+Put clips and a `manifest.json` in `web/public/signs/` (format and recording tips in
+[`web/public/signs/README.md`](web/public/signs/README.md)). The mode is disabled until a manifest exists.
+Unknown words are fingerspelled from letter clips if provided, otherwise shown as a text card.
+The translator's vocabulary includes every gloss in the manifest. To try the player before real footage
+exists, `python tools/make_demo_clips.py` generates labelled placeholder clips (needs `ffmpeg`).
+
+Translation eval (calls Azure, needs the same `.env`): `cd translator && python -m eval.run`. It scores `eval/cases.json` against the live prompt/model and compares with `eval/baseline.json`; `--cases eval/holdout.json` runs the held-out set. Use `--tag question` for a subset, `--fail-under 0.9` to gate on `exact_full`, and `--update-baseline` to accept a run. The expected answers are not signer-verified.
 
 ## Configuration (`server/.env`, never commit it)
 
@@ -67,10 +77,10 @@ If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server us
 | `server/transcribe.go` | Azure OpenAI audio transcription client (`Transcriber` interface) |
 | `server/translate.go` | `Translator` interface + word-rule fallback |
 | `translator/app/main.py` | FastAPI: `POST /translate` (`{"text"}`) → `{"signs":[{"gloss","nmm"?}]}`, `GET /health` |
-| `translator/app/prompt.py` | KSL gloss system prompt, few-shot examples (`brow-down`, `brow-up`, `head-shake`, `head-nod` markers) |
+| `translator/app/prompt.py` | KSL gloss system prompt and few-shot examples. The model returns clauses (`statement`, `wh-question`, `yn-question`) with glosses; it does not place markers |
+| `translator/app/gloss.py`, `vocab.py` | Derives non-manual markers (`brow-down`, `brow-up`, `head-shake`, `head-nod`) from clause kinds, gloss aliases (`HOUSE`→`HOME`); vocabulary parsed from `web/src/lexicon.ts` |
 | `translator/app/llm.py` | Azure OpenAI chat client, settings, error wrapping |
-| `translator/app/gloss.py`, `vocab.py` | Gloss normalisation; vocabulary parsed from `web/src/lexicon.ts` |
-| `translator/eval/` | Eval harness: `cases.json` (test set), `metrics.py` (scoring), `run.py` (runner), `baseline.json` |
+| `translator/eval/` | Eval harness: `cases.json` (dev set), `holdout.json` (held-out, don't tune against it), `metrics.py`, `run.py`, `baseline*.json` |
 | `web/src/types.ts` | **Sign data format** (`SignClip`, `Keyframe`, `HandPose`, `Handshape`) |
 | `web/src/handshapes.ts` | Handshape library (finger curls, thumb, spread) |
 | `web/src/lexicon.ts` | Sign clips per gloss + fingerspelling; `registerSigns()` to load more |
@@ -78,6 +88,10 @@ If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server us
 | `web/src/vrmAvatar.ts` | Loads `web/public/avatar.vrm` (VRM 1.0, e.g. from VRoid Studio) and drives its arms (IK), fingers, head and facial expressions from the sign data; facial markers map to `angry`/`surprised` expressions and head nods/shakes |
 | `web/src/avatar.ts` | Procedural fallback avatar used when no VRM is present; also exports the two-bone IK solver |
 | `web/public/avatar.vrm` | The signer avatar (made in VRoid Studio). Replace it to change the character; keep full finger bones |
+| `web/src/signvideo.ts` | Signer-video manifest parsing and gloss → clip planning (pure, unit tested in `web/test/`) |
+| `web/src/videoplayer.ts` | Plays planned clips back to back with two alternating `<video>` elements; supports appending for live mode |
+| `web/public/signs/` | Signer clips + `manifest.json` (git-ignored; see its README and `manifest.example.json`) |
+| `tools/make_demo_clips.py` | Generates labelled placeholder clips for testing the player |
 | `web/src/main.ts` | UI, recording, playback |
 
 ## Handoff for the AI engineer (phase 2)
@@ -87,7 +101,9 @@ The pipeline runs end to end. The two pluggable parts to improve are:
 1. **Translation quality** — `translator/app/prompt.py` (Python service). Improve the prompt with a KSL linguist,
    add few-shot examples, non-manual markers (facial grammar, e.g. `{"gloss":"WHAT","nmm":"brow-down"}`),
    or a fine-tuned model. Keep the output limited to glosses that exist in the sign library (or fingerspell).
-2. **Real sign data** — replace `web/src/lexicon.ts` placeholders. Suggested route: record/collect KSL signer
+2. **Real sign data** — fastest path to correct signs is **Signer videos mode** (see above): record Deaf KSL
+   signers and fill `web/public/signs/`. To replace the avatar placeholders in `web/src/lexicon.ts` instead,
+   suggested route: record/collect KSL signer
    videos → MediaPipe Holistic/Hands landmarks → convert to `SignClip` JSON (wrist `pos`, hand `rot`,
    per-finger curls) → load via `registerSigns()`. Longer term: retarget to a rigged humanoid (GLB/VRM) with
    face blendshapes instead of the procedural avatar.

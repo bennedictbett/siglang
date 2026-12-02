@@ -11,14 +11,10 @@ type Config struct {
 	AzureEndpoint      string
 	AzureAPIKey        string
 	TranscribeDeploy   string
-	ChatDeploy         string
 	AzureAPIVersion    string
 	TranscribeLanguage string
+	TranslatorURL      string
 	StaticDir          string
-}
-
-func (c Config) ChatConfigured() bool {
-	return c.AzureEndpoint != "" && c.AzureAPIKey != "" && c.ChatDeploy != ""
 }
 
 func (c Config) TranscriptionConfigured() bool {
@@ -32,9 +28,9 @@ func loadConfig() Config {
 		AzureEndpoint:      strings.TrimRight(os.Getenv("AZURE_OPENAI_ENDPOINT"), "/"),
 		AzureAPIKey:        os.Getenv("AZURE_OPENAI_API_KEY"),
 		TranscribeDeploy:   os.Getenv("AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT"),
-		ChatDeploy:         os.Getenv("AZURE_OPENAI_DEPLOYMENT"),
 		AzureAPIVersion:    getenv("AZURE_OPENAI_API_VERSION", "2024-06-01"),
 		TranscribeLanguage: os.Getenv("TRANSCRIBE_LANGUAGE"),
+		TranslatorURL:      strings.TrimRight(os.Getenv("TRANSLATOR_URL"), "/"),
 		StaticDir:          getenv("STATIC_DIR", "../web/dist"),
 	}
 }

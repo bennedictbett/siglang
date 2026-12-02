@@ -1,6 +1,15 @@
+export type Nmm = "brow-down" | "brow-up" | "head-shake" | "head-nod";
+
+export interface SignToken {
+  gloss: string;
+  /** Non-manual marker (facial/head grammar) that accompanies this sign. */
+  nmm?: Nmm;
+}
+
 export interface TranslateResult {
   text: string;
   gloss: string[];
+  signs?: SignToken[];
 }
 
 async function parse<T>(res: Response): Promise<T> {

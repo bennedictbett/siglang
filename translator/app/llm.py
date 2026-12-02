@@ -11,7 +11,7 @@ from typing import Protocol
 from dotenv import load_dotenv
 from openai import AsyncAzureOpenAI
 
-from .gloss import Sign, normalize_signs
+from .gloss import Clause, Sign, signs_from_clauses
 from .prompt import build_messages
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,7 @@ class LLMTranslator:
             )
             content = resp.choices[0].message.content or ""
             data = json.loads(content)
-            signs = [Sign.model_validate(s) for s in data["signs"]]
+            clauses = [Clause.model_validate(c) for c in data["clauses"]]
         except Exception as e:  # network, auth, bad JSON: the caller decides how to degrade
             raise TranslationError(f"{type(e).__name__}: {e}") from e
-        return normalize_signs(signs)
+        return signs_from_clauses(clauses)

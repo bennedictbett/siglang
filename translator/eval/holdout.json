@@ -1,0 +1,20 @@
+{
+  "note": "HELD-OUT set: do not tune the prompt against these cases or copy them into few-shot examples. Run it to check that prompt changes generalise beyond cases.json. Expected answers follow app/prompt.py rules and are not signer-verified.",
+  "cases": [
+    {"id": "h-wh-where-family", "tags": ["question", "wh"], "text": "Where is your family?", "signs": "YOU[brow-down] FAMILY[brow-down] WHERE[brow-down]"},
+    {"id": "h-wh-where-name", "tags": ["question", "wh"], "text": "Where is my friend Peter?", "signs": "MY[brow-down] FRIEND[brow-down] PETER[brow-down] WHERE[brow-down]"},
+    {"id": "h-wh-what-drink", "tags": ["question", "wh"], "text": "What do you want to drink?", "signs": "YOU[brow-down] WANT[brow-down] DRINK[brow-down] WHAT[brow-down]"},
+    {"id": "h-wh-how-school", "tags": ["question", "wh"], "text": "How is your school?", "signs": "YOU[brow-down] SCHOOL[brow-down] HOW[brow-down]"},
+    {"id": "h-yn-home", "tags": ["question", "yn"], "text": "Are you going home?", "signs": "YOU[brow-up] GO[brow-up] HOME[brow-up]"},
+    {"id": "h-yn-eat", "tags": ["question", "yn"], "text": "Do you want food?", "signs": "YOU[brow-up] WANT[brow-up] EAT[brow-up]"},
+    {"id": "h-neg-drink", "tags": ["negation"], "text": "I don't drink water", "signs": "ME DRINK NOT[head-shake] WATER"},
+    {"id": "h-neg-love", "tags": ["negation"], "text": "I don't love my school", "signs": "ME LOVE NOT[head-shake] MY SCHOOL"},
+    {"id": "h-neg-come", "tags": ["negation"], "text": "You don't come home", "signs": "YOU COME NOT[head-shake] HOME"},
+    {"id": "h-neg-no", "tags": ["negation"], "text": "No, I am not deaf", "signs": "NO[head-shake] ME DEAF NOT[head-shake]"},
+    {"id": "h-vocab-house", "tags": ["vocab"], "text": "I love my house", "signs": "ME LOVE MY HOME"},
+    {"id": "h-vocab-food", "tags": ["vocab"], "text": "I want food", "signs": "ME WANT EAT"},
+    {"id": "h-vocab-hello", "tags": ["vocab", "greeting"], "text": "Hi, my friend", "signs": "HELLO MY FRIEND"},
+    {"id": "h-time", "tags": ["time"], "text": "Tomorrow I will go to school", "signs": "TOMORROW ME GO SCHOOL"},
+    {"id": "h-empty", "tags": ["empty"], "text": "uh", "signs": ""}
+  ]
+}

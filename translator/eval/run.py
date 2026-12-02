@@ -4,6 +4,7 @@
     python -m eval.run --update-baseline    # accept this run as the new baseline
     python -m eval.run --fail-under 0.8     # exit 1 if exact_full drops below 0.8
     python -m eval.run --tag question       # only cases with this tag
+    python -m eval.run --cases eval/holdout.json   # held-out set (own baseline)
 
 Uses the same prompt and model settings as the service (translator/.env or server/.env).
 """
@@ -27,8 +28,13 @@ from .metrics import CaseScore, aggregate, score_case
 
 HERE = Path(__file__).parent
 CASES = HERE / "cases.json"
-BASELINE = HERE / "baseline.json"
 RESULTS = HERE / "results"
+
+
+def baseline_path(cases_file: Path) -> Path:
+    """cases.json -> baseline.json; holdout.json -> baseline-holdout.json."""
+    return HERE / ("baseline.json" if cases_file.name == "cases.json" else f"baseline-{cases_file.stem}.json")
+
 _TOKEN = re.compile(r"^([A-Z0-9-]+)(?:\[([a-z-]+)\])?$")
 METRICS = ("exact_gloss", "exact_full", "gloss_sim", "nmm_acc")
 
@@ -48,8 +54,8 @@ def fmt(signs: list[Sign]) -> str:
     return " ".join(f"{s.gloss}[{s.nmm}]" if s.nmm else s.gloss for s in signs) or "(none)"
 
 
-def load_cases(tags: set[str] | None = None) -> list[dict]:
-    cases = json.loads(CASES.read_text(encoding="utf-8"))["cases"]
+def load_cases(tags: set[str] | None = None, path: Path = CASES) -> list[dict]:
+    cases = json.loads(path.read_text(encoding="utf-8"))["cases"]
     ids = [c["id"] for c in cases]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate case ids in cases.json")
@@ -118,7 +124,8 @@ async def main_async(args: argparse.Namespace) -> int:
     if not settings.configured:
         print("Azure OpenAI is not configured: set AZURE_OPENAI_* in translator/.env or server/.env", file=sys.stderr)
         return 2
-    cases = load_cases(set(args.tag) if args.tag else None)
+    cases_file = Path(args.cases)
+    cases = load_cases(set(args.tag) if args.tag else None, cases_file)
     if not cases:
         print("no cases selected", file=sys.stderr)
         return 2
@@ -129,7 +136,8 @@ async def main_async(args: argparse.Namespace) -> int:
     results = await asyncio.gather(*(run_case(translator, c, sem) for c in cases))
     elapsed = time.time() - started
 
-    baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else None
+    baseline_file = baseline_path(cases_file)
+    baseline = json.loads(baseline_file.read_text(encoding="utf-8")) if baseline_file.exists() else None
     print_report(results, baseline)
     print(f"\n{len(results)} cases in {elapsed:.1f}s, model {settings.deployment!r}")
 
@@ -144,8 +152,8 @@ async def main_async(args: argparse.Namespace) -> int:
         if args.tag:
             print("refusing to save a baseline from a --tag subset", file=sys.stderr)
             return 2
-        BASELINE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        print(f"baseline saved to {BASELINE}")
+        baseline_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(f"baseline saved to {baseline_file}")
 
     if args.fail_under is not None and payload["overall"]["exact_full"] < args.fail_under:
         print(f"exact_full {payload['overall']['exact_full']:.3f} < {args.fail_under}", file=sys.stderr)
@@ -155,6 +163,7 @@ async def main_async(args: argparse.Namespace) -> int:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--cases", default=str(CASES), help="cases file (default eval/cases.json; try eval/holdout.json)")
     p.add_argument("--tag", action="append", help="only run cases with this tag (repeatable)")
     p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--update-baseline", action="store_true")

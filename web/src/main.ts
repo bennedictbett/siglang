@@ -72,6 +72,11 @@ function play(result: TranslateResult) {
       chip.className = "chip";
       chip.dataset.item = String(i);
       chip.textContent = g;
+      const nmm = result.signs?.[i]?.nmm;
+      if (nmm) {
+        chip.dataset.nmm = nmm;
+        chip.title = nmm;
+      }
       return chip;
     }),
   );

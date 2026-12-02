@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,25 +72,61 @@ func TestAzureWhisperError(t *testing.T) {
 	}
 }
 
-func TestLLMTranslator(t *testing.T) {
+func TestRemoteTranslator(t *testing.T) {
 	status := http.StatusOK
-	azure := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/openai/deployments/gpt/chat/completions") {
+	var gotText string
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/translate" {
 			t.Errorf("path %s", r.URL.Path)
 		}
+		var req struct{ Text string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		gotText = req.Text
 		w.WriteHeader(status)
-		w.Write([]byte(`{"choices":[{"message":{"content":"{\"gloss\":[\"your name\",\"thank-you\",\"my-friend\",\"what\"]}"}}]}`))
+		w.Write([]byte(`{"signs":[{"gloss":"your","nmm":"Brow-Down"},{"gloss":"name","nmm":"wink"},{"gloss":"my-friend","nmm":"brow-up"},{"gloss":"what","nmm":"brow-down"}]}`))
 	}))
-	defer azure.Close()
-	tr := &LLMTranslator{Endpoint: azure.URL, Deployment: "gpt", Fallback: RuleTranslator{}, Client: azure.Client()}
+	defer svc.Close()
+	tr := NewRemoteTranslator(svc.URL+"/", RuleTranslator{})
+	tr.Client = svc.Client()
 
-	got, _ := tr.Translate(context.Background(), "What is your name?")
-	if want := []string{"YOU", "NAME", "THANK-YOU", "MY", "FRIEND", "WHAT"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("llm gloss = %v, want %v", got, want)
+	got, err := tr.TranslateSigns(context.Background(), "What is your name?")
+	if err != nil {
+		t.Fatal(err)
 	}
-	status = http.StatusInternalServerError
-	got, _ = tr.Translate(context.Background(), "What is your name?")
-	if want := []string{"WHAT", "YOU", "NAME"}; !reflect.DeepEqual(got, want) {
+	want := []Sign{{"YOU", NMMBrowDown}, {"NAME", ""}, {"MY", NMMBrowUp}, {"FRIEND", NMMBrowUp}, {"WHAT", NMMBrowDown}}
+	if !reflect.DeepEqual(got, want) || gotText != "What is your name?" {
+		t.Errorf("signs = %v (text %q), want %v", got, gotText, want)
+	}
+
+	status = http.StatusBadGateway
+	gloss, _ := tr.Translate(context.Background(), "What is your name?")
+	if want := []string{"WHAT", "YOU", "NAME"}; !reflect.DeepEqual(gloss, want) {
+		t.Errorf("fallback gloss = %v, want %v", gloss, want)
+	}
+}
+
+func TestRemoteTranslatorUnreachableFallsBack(t *testing.T) {
+	svc := httptest.NewServer(http.NotFoundHandler())
+	url := svc.URL
+	svc.Close()
+	tr := NewRemoteTranslator(url, RuleTranslator{})
+	got, _ := tr.Translate(context.Background(), "Thank you")
+	if want := []string{"THANK-YOU"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("fallback gloss = %v, want %v", got, want)
 	}
 }
+
+func TestHandleTranslateIncludesSigns(t *testing.T) {
+	s := &Server{translator: RuleTranslator{}}
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/translate", strings.NewReader(`{"text":"Thank you"}`)))
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"gloss":["THANK-YOU"],"signs":[{"gloss":"THANK-YOU"}],"text":"Thank you"}`; got != want {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+	rec = httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, httptest.NewRequest("POST", "/api/translate", strings.NewReader(`{"text":"  "}`)))
+	if !strings.Contains(rec.Body.String(), `"gloss":[]`) {
+		t.Errorf("empty input should give an empty gloss array, got %s", rec.Body.String())
+	}
+}
+

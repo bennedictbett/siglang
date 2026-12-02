@@ -12,6 +12,35 @@ type Translator interface {
 	Translate(ctx context.Context, text string) ([]string, error)
 }
 
+// SignTranslator is implemented by translators that can also attach non-manual markers.
+type SignTranslator interface {
+	TranslateSigns(ctx context.Context, text string) ([]Sign, error)
+}
+
+// translateSigns returns marked signs when the translator supports them, plain glosses otherwise.
+func translateSigns(ctx context.Context, t Translator, text string) ([]Sign, error) {
+	if st, ok := t.(SignTranslator); ok {
+		return st.TranslateSigns(ctx, text)
+	}
+	gloss, err := t.Translate(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	signs := make([]Sign, len(gloss))
+	for i, g := range gloss {
+		signs[i] = Sign{Gloss: g}
+	}
+	return signs, nil
+}
+
+func glossOf(signs []Sign) []string {
+	out := make([]string, len(signs))
+	for i, s := range signs {
+		out[i] = s.Gloss
+	}
+	return out
+}
+
 // RuleTranslator is a word-by-word placeholder. It does not apply KSL grammar;
 // an LLM-backed Translator is expected to replace it.
 type RuleTranslator struct{}

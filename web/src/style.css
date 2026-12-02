@@ -23,6 +23,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 #gloss { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
 .chip { padding: 4px 10px; border-radius: 999px; background: #e3e9ee; font-weight: 600; font-size: 14px; }
 .chip.spelled { border: 1px dashed #6b7a86; }
+.chip[data-nmm]::after { content: " · " attr(data-nmm); font-weight: 400; font-size: 12px; opacity: 0.75; }
 .chip.active { background: #1f6f8b; color: #fff; }
 .row { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
 details { margin-top: 18px; font-size: 13px; }

@@ -28,7 +28,7 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	_, llm := s.translator.(*LLMTranslator)
+	_, llm := s.translator.(*RemoteTranslator)
 	writeJSON(w, http.StatusOK, map[string]any{"transcription": s.transcriber != nil, "llm": llm})
 }
 
@@ -51,8 +51,11 @@ func (s *Server) handleTranscribe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	gloss, _ := s.translator.Translate(r.Context(), text)
-	writeJSON(w, http.StatusOK, map[string]any{"text": text, "gloss": gloss})
+	signs, err := translateSigns(r.Context(), s.translator, text)
+	if err != nil {
+		log.Printf("translate: %v", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"text": text, "gloss": glossOf(signs), "signs": signs})
 }
 
 func (s *Server) handleTranslate(w http.ResponseWriter, r *http.Request) {
@@ -63,12 +66,12 @@ func (s *Server) handleTranslate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	gloss, err := s.translator.Translate(r.Context(), req.Text)
+	signs, err := translateSigns(r.Context(), s.translator, req.Text)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"text": req.Text, "gloss": gloss})
+	writeJSON(w, http.StatusOK, map[string]any{"text": req.Text, "gloss": glossOf(signs), "signs": signs})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -84,11 +87,11 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 func main() {
 	cfg := loadConfig()
 	s := &Server{cfg: cfg, translator: RuleTranslator{}}
-	if cfg.ChatConfigured() {
-		s.translator = NewLLMTranslator(cfg, RuleTranslator{})
-		log.Printf("translation: Azure OpenAI %q (rule fallback)", cfg.ChatDeploy)
+	if cfg.TranslatorURL != "" {
+		s.translator = NewRemoteTranslator(cfg.TranslatorURL, RuleTranslator{})
+		log.Printf("translation: Python service at %s (rule fallback)", cfg.TranslatorURL)
 	} else {
-		log.Println("translation: word rules (set AZURE_OPENAI_DEPLOYMENT for LLM translation)")
+		log.Println("translation: word rules (set TRANSLATOR_URL, e.g. http://127.0.0.1:8000, to use the Python translator)")
 	}
 	if cfg.TranscriptionConfigured() {
 		s.transcriber = NewAzureWhisper(cfg)

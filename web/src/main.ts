@@ -4,19 +4,23 @@ import {
   browserSpeechSupported,
   health,
   startBrowserSpeech,
+  startLiveSpeech,
   startRecording,
   transcribe,
   translate,
   type TranslateResult,
 } from "./api.ts";
 import { Avatar } from "./avatar.ts";
+import { VrmAvatar, type Nmm } from "./vrmAvatar.ts";
 import { signGlosses } from "./lexicon.ts";
-import { buildTimeline, REST, sample, segmentAt, type Timeline } from "./timeline.ts";
+import { extendTimeline, REST, sample, segmentAt, type Timeline } from "./timeline.ts";
 import "./style.css";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const stage = $("stage");
 const recordBtn = $<HTMLButtonElement>("record");
+const liveBtn = $<HTMLButtonElement>("live");
+const interimEl = $("interim");
 const textForm = $<HTMLFormElement>("text-form");
 const textInput = $<HTMLInputElement>("text");
 const speed = $<HTMLInputElement>("speed");
@@ -47,9 +51,30 @@ floor.rotation.x = -Math.PI / 2;
 floor.position.y = 0.83;
 scene.add(floor);
 
-const avatar = new Avatar();
+interface Signer {
+  root: THREE.Object3D;
+  apply(pose: ReturnType<typeof sample>): void;
+  update(dt: number, nmm?: Nmm): void;
+}
+
+let avatar: Signer = new Avatar();
 scene.add(avatar.root);
 avatar.apply({ right: REST, left: REST });
+
+VrmAvatar.load("/avatar.vrm")
+  .then((vrm) => {
+    scene.remove(avatar.root);
+    avatar = vrm;
+    scene.add(vrm.root);
+    vrm.apply({ right: REST, left: REST });
+    vrm.lookAt(camera);
+    floor.position.y = 0;
+    const faceY = vrm.eyeHeight;
+    controls.target.set(0, faceY - 0.4, 0);
+    camera.position.set(0, faceY - 0.3, 2.05);
+    controls.update();
+  })
+  .catch((err) => console.warn("VRM avatar not loaded, using the procedural avatar:", err));
 
 function resize() {
   const { clientWidth: w, clientHeight: h } = stage;
@@ -63,14 +88,43 @@ new ResizeObserver(resize).observe(stage);
 let timeline: Timeline | undefined;
 let playhead = 0;
 let last = performance.now();
+const nmmByItem = new Map<number, Nmm>();
 
+/** Facial marker for the sign at the playhead, held briefly across the gaps between signs. */
+function nmmAt(time: number): Nmm | undefined {
+  const seg = timeline?.segments.find((s) => time >= s.start - 0.15 && time <= s.end + 0.25);
+  return seg ? nmmByItem.get(seg.item) : undefined;
+}
+
+const MAX_CHIPS = 40;
+let itemCount = 0;
+
+/** Replaces whatever is showing with a new translation. */
 function play(result: TranslateResult) {
-  transcriptEl.textContent = result.text || "—";
-  glossEl.replaceChildren(
+  timeline = undefined;
+  itemCount = 0;
+  nmmByItem.clear();
+  glossEl.replaceChildren();
+  transcriptEl.textContent = "";
+  enqueue(result);
+  if (!result.gloss.length) setStatus("Nothing to sign.");
+}
+
+/** Appends a translation to the signing queue; the avatar keeps going without restarting. */
+function enqueue(result: TranslateResult) {
+  if (result.text) {
+    const prev = transcriptEl.textContent === "—" ? "" : transcriptEl.textContent ?? "";
+    transcriptEl.textContent = `${prev} ${result.text}`.trim().slice(-400);
+  }
+  if (!result.gloss.length) return;
+  const offset = itemCount;
+  itemCount += result.gloss.length;
+  result.signs?.forEach((s, i) => s.nmm && nmmByItem.set(offset + i, s.nmm));
+  glossEl.append(
     ...result.gloss.map((g, i) => {
       const chip = document.createElement("span");
       chip.className = "chip";
-      chip.dataset.item = String(i);
+      chip.dataset.item = String(offset + i);
       chip.textContent = g;
       const nmm = result.signs?.[i]?.nmm;
       if (nmm) {
@@ -80,10 +134,19 @@ function play(result: TranslateResult) {
       return chip;
     }),
   );
-  timeline = buildTimeline(result.gloss);
-  playhead = 0;
-  replayBtn.disabled = result.gloss.length === 0;
-  if (!result.gloss.length) setStatus("Nothing to sign.");
+  while (glossEl.children.length > MAX_CHIPS) glossEl.firstElementChild?.remove();
+
+  const next = extendTimeline(timeline, result.gloss, offset, playhead);
+  timeline = next.timeline;
+  if (next.restart) playhead = 0;
+  replayBtn.disabled = false;
+}
+
+/** Speeds playback up a little when the signer falls behind the speaker. */
+function catchUp(): number {
+  if (!timeline) return 1;
+  const backlog = timeline.duration - playhead;
+  return backlog > 4 ? Math.min(1.5, 1 + (backlog - 4) / 8) : 1;
 }
 
 function updateHighlight() {
@@ -100,10 +163,11 @@ function frame(now: number) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (timeline && playhead <= timeline.duration) {
-    playhead += dt * Number(speed.value);
+    playhead += dt * Number(speed.value) * catchUp();
     avatar.apply(sample(timeline, playhead));
     updateHighlight();
   }
+  avatar.update(dt, timeline && playhead <= timeline.duration ? nmmAt(playhead) : undefined);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -125,7 +189,9 @@ textForm.onsubmit = async (e) => {
   if (!text) return;
   try {
     setStatus("Translating…");
-    play(await translate(text));
+    const result = await translate(text);
+    if (live) enqueue(result);
+    else play(result);
     setStatus("");
   } catch (err) {
     setStatus(String(err), true);
@@ -167,6 +233,70 @@ recordBtn.onclick = async () => {
   }
 };
 
+// ---- Hands-free live mode ----
+let live: { stop: () => void } | undefined;
+let liveQueue: Promise<void> = Promise.resolve();
+
+function stopLive(msg = "") {
+  live?.stop();
+  live = undefined;
+  liveBtn.classList.remove("on");
+  liveBtn.textContent = "🔴 Live";
+  recordBtn.disabled = false;
+  interimEl.textContent = "";
+  setStatus(msg, Boolean(msg));
+}
+
+// Streaming: while a phrase is still being spoken, send each run of words the recognizer has
+// settled on (all but the last word, which may still change) instead of waiting for a pause.
+const STREAM_MIN_WORDS = 2;
+const STREAM_MAX_WAIT_MS = 900;
+let sentWords = 0;
+let lastSentAt = 0;
+
+const words = (text: string) => text.split(/\s+/).filter(Boolean);
+
+function sendLive(text: string) {
+  lastSentAt = performance.now();
+  // Translate chunks in parallel but sign them in the order they were spoken.
+  const pending = translate(text);
+  liveQueue = liveQueue.then(async () => {
+    try {
+      enqueue(await pending);
+    } catch (err) {
+      setStatus(String(err), true);
+    }
+  });
+}
+
+liveBtn.onclick = () => {
+  if (live) return stopLive();
+  sentWords = 0;
+  live = startLiveSpeech({
+    onInterim: (text) => {
+      interimEl.textContent = text;
+      const w = words(text);
+      const stable = w.length - 1;
+      const waiting = stable - sentWords;
+      if (waiting >= STREAM_MIN_WORDS || (waiting > 0 && performance.now() - lastSentAt > STREAM_MAX_WAIT_MS)) {
+        sendLive(w.slice(sentWords, stable).join(" "));
+        sentWords = stable;
+      }
+    },
+    onPhrase: (text) => {
+      const rest = words(text).slice(sentWords).join(" ");
+      sentWords = 0;
+      interimEl.textContent = "";
+      if (rest) sendLive(rest);
+    },
+    onError: (msg) => stopLive(msg),
+  });
+  liveBtn.classList.add("on");
+  liveBtn.textContent = "■ Stop live";
+  recordBtn.disabled = true;
+  setStatus("Live: just talk — signing follows a few words behind you.");
+};
+
 health()
   .then((h) => {
     useServerSpeech = h.transcription;
@@ -175,7 +305,12 @@ health()
       setStatus(`Voice: Azure Whisper · ${tr}`);
     } else if (browserSpeechSupported()) {
       setStatus(`Voice: browser speech recognition · ${tr}`);
-    } else {
+    }
+    if (!browserSpeechSupported()) {
+      liveBtn.disabled = true;
+      liveBtn.title = "Live mode needs browser speech recognition (Chrome/Edge)";
+    }
+    if (!h.transcription && !browserSpeechSupported()) {
       recordBtn.disabled = true;
       recordBtn.title = "Use Chrome/Edge, or set AZURE_OPENAI_TRANSCRIBE_DEPLOYMENT";
       setStatus("Voice unavailable in this browser (try Chrome/Edge). Typing still works.");

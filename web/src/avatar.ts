@@ -177,4 +177,7 @@ export class Avatar {
     this.right.apply(pose.right);
     this.left.apply(pose.left);
   }
+
+  /** The procedural avatar has no face rig; facial grammar is VRM-only. */
+  update(_dt: number, _nmm?: string) {}
 }

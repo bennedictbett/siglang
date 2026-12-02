@@ -2,6 +2,10 @@
 
 Speak (or type) English; a 3D avatar signs it in KSL.
 
+- **🔴 Live** — hands-free: keep talking; each phrase is translated when you pause and appended to the signing
+  (Chrome/Edge speech recognition). The avatar speeds up slightly if it falls behind.
+- **🎤 Speak** — record one utterance, then sign it. **Type** — sign typed text.
+
 ```
 Mic ──► speech-to-text ──► English text ──► KSL gloss ──► sign clips ──► Three.js avatar
         (Azure Whisper or     (Go server)    (Python service  (web/src/      (web/src/avatar.ts)
@@ -71,7 +75,9 @@ If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server us
 | `web/src/handshapes.ts` | Handshape library (finger curls, thumb, spread) |
 | `web/src/lexicon.ts` | Sign clips per gloss + fingerspelling; `registerSigns()` to load more |
 | `web/src/timeline.ts` | Gloss → clip sequence → interpolated timeline (unknown glosses are fingerspelled) |
-| `web/src/avatar.ts` | Procedural 3D avatar, two-bone arm IK, articulated fingers |
+| `web/src/vrmAvatar.ts` | Loads `web/public/avatar.vrm` (VRM 1.0, e.g. from VRoid Studio) and drives its arms (IK), fingers, head and facial expressions from the sign data; facial markers map to `angry`/`surprised` expressions and head nods/shakes |
+| `web/src/avatar.ts` | Procedural fallback avatar used when no VRM is present; also exports the two-bone IK solver |
+| `web/public/avatar.vrm` | The signer avatar (made in VRoid Studio). Replace it to change the character; keep full finger bones |
 | `web/src/main.ts` | UI, recording, playback |
 
 ## Handoff for the AI engineer (phase 2)

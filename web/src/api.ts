@@ -1,4 +1,5 @@
-export type Nmm = "brow-down" | "brow-up" | "head-shake" | "head-nod";
+export type { Nmm } from "./vrmAvatar.ts";
+import type { Nmm } from "./vrmAvatar.ts";
 
 export interface SignToken {
   gloss: string;
@@ -59,11 +60,13 @@ export async function startRecording(): Promise<{ stop: () => Promise<Blob> }> {
   };
 }
 
+type SpeechResultLike = ArrayLike<{ transcript: string }> & { isFinal: boolean };
+
 interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<SpeechResultLike> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -76,9 +79,13 @@ export function browserSpeechSupported(): boolean {
   return Boolean(w.SpeechRecognition ?? w.webkitSpeechRecognition);
 }
 
-export function startBrowserSpeech(lang = "en-KE"): { stop: () => Promise<string> } {
+function newRecognizer(): SpeechRecognitionLike {
   const w = window as unknown as Record<string, new () => SpeechRecognitionLike>;
-  const rec = new (w.SpeechRecognition ?? w.webkitSpeechRecognition)();
+  return new (w.SpeechRecognition ?? w.webkitSpeechRecognition)();
+}
+
+export function startBrowserSpeech(lang = "en-KE"): { stop: () => Promise<string> } {
+  const rec = newRecognizer();
   rec.lang = lang;
   rec.interimResults = false;
   rec.continuous = true;
@@ -98,6 +105,61 @@ export function startBrowserSpeech(lang = "en-KE"): { stop: () => Promise<string
       await ended;
       if (error && error !== "no-speech" && error !== "aborted") throw new Error(`Speech recognition: ${error}`);
       return text.trim();
+    },
+  };
+}
+
+export interface LiveSpeechHandlers {
+  /** A finished phrase (the speaker paused). */
+  onPhrase: (text: string) => void;
+  /** Words recognised so far in the phrase still being spoken. */
+  onInterim: (text: string) => void;
+  onError: (message: string) => void;
+}
+
+const FATAL_SPEECH_ERRORS = new Set(["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"]);
+
+/** Listens continuously and reports each phrase as soon as the speaker pauses. */
+export function startLiveSpeech(h: LiveSpeechHandlers, lang = "en-KE"): { stop: () => void } {
+  const rec = newRecognizer();
+  rec.lang = lang;
+  rec.interimResults = true;
+  rec.continuous = true;
+  let active = true;
+  rec.onresult = (e) => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      const text = r[0].transcript.trim();
+      if (r.isFinal) {
+        if (text) h.onPhrase(text);
+      } else {
+        interim += `${text} `;
+      }
+    }
+    h.onInterim(interim.trim());
+  };
+  rec.onerror = (e) => {
+    if (FATAL_SPEECH_ERRORS.has(e.error)) {
+      active = false;
+      h.onError(`Speech recognition: ${e.error}`);
+    }
+  };
+  // Browsers end recognition after silence or ~1 minute; keep it going until stop().
+  rec.onend = () => {
+    if (!active) return;
+    try {
+      rec.start();
+    } catch {
+      active = false;
+      h.onError("Speech recognition stopped");
+    }
+  };
+  rec.start();
+  return {
+    stop: () => {
+      active = false;
+      rec.stop();
     },
   };
 }

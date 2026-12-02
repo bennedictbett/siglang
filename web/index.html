@@ -13,7 +13,11 @@
       <aside>
         <h1>Voice → KSL</h1>
         <p class="warn">Prototype: signs are rough placeholders, not verified KSL.</p>
-        <button id="record">🎤 Speak</button>
+        <div class="row voice">
+          <button id="live" title="Hands-free: signs each phrase as soon as you pause">🔴 Live</button>
+          <button id="record">🎤 Speak</button>
+        </div>
+        <p id="interim"></p>
         <form id="text-form">
           <input id="text" placeholder="…or type: Hello, my name is Jesse" autocomplete="off" />
           <button type="submit">Sign</button>

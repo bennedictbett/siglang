@@ -61,7 +61,8 @@ function resolvePose(p: HandPose): ResolvedPose {
   return { pos: [...p.pos], rot, shape: resolveShape(p.shape) };
 }
 
-export const REST: ResolvedPose = resolvePose({ pos: LOC.rest, rot: [0, 90, 180], shape: "relaxed" });
+// Arms hanging: fingers down, palm toward the thigh, thumb forward.
+export const REST: ResolvedPose = resolvePose({ pos: LOC.rest, rot: [180, -90, 0], shape: "relaxed" });
 
 /** Expands a gloss sequence into clips, fingerspelling glosses that have no sign. */
 export function glossToClips(gloss: string[]): { label: string; item: number; fingerspelled: boolean; clip: SignClip }[] {
@@ -79,13 +80,46 @@ export function glossToClips(gloss: string[]): { label: string; item: number; fi
   return out;
 }
 
-export function buildTimeline(gloss: string[]): Timeline {
+export function buildTimeline(gloss: string[], itemOffset = 0): Timeline {
   const frames: Frame[] = [{ time: 0, right: REST, left: REST }];
   const segments: Segment[] = [];
-  let t = LEAD_IN;
+  const t = layoutClips(frames, segments, LEAD_IN, gloss, itemOffset) + LEAD_OUT;
+  frames.push({ time: t, right: REST, left: REST });
+  return { frames, segments, duration: t };
+}
+
+/**
+ * Appends signs to a timeline that may be playing, without disturbing what is already on screen.
+ * Returns a fresh timeline (and restart=true) if the old one has finished.
+ */
+export function extendTimeline(
+  tl: Timeline | undefined,
+  gloss: string[],
+  itemOffset: number,
+  playhead: number,
+): { timeline: Timeline; restart: boolean } {
+  if (!tl || playhead >= tl.duration) return { timeline: buildTimeline(gloss, itemOffset), restart: true };
+  if (!gloss.length) return { timeline: tl, restart: false };
+
+  const frames = tl.frames.slice(0, -1); // drop the trailing return-to-rest
+  const lastKept = frames[frames.length - 1];
+  if (playhead > lastKept.time) {
+    // Already relaxing toward rest: freeze the current pose so the hands continue from where they are.
+    frames.push({ ...sample(tl, playhead), time: playhead });
+  }
+  const start = frames[frames.length - 1].time + GAP_BETWEEN_SIGNS;
+  const segments = [...tl.segments];
+  const t = layoutClips(frames, segments, start, gloss, itemOffset) + LEAD_OUT;
+  frames.push({ time: t, right: REST, left: REST });
+  return { timeline: { frames, segments, duration: t }, restart: false };
+}
+
+/** Lays out the clips for `gloss` starting at time t; returns the end time of the last clip. */
+function layoutClips(frames: Frame[], segments: Segment[], t: number, gloss: string[], itemOffset: number): number {
   let prev: { item: number; fingerspelled: boolean } | undefined;
 
-  for (const entry of glossToClips(gloss)) {
+  for (const e of glossToClips(gloss)) {
+    const entry = { ...e, item: e.item + itemOffset };
     if (prev) {
       t += prev.item === entry.item && entry.fingerspelled ? GAP_BETWEEN_LETTERS : GAP_BETWEEN_SIGNS;
     }
@@ -104,10 +138,7 @@ export function buildTimeline(gloss: string[]): Timeline {
     segments.push({ label: entry.label, item: entry.item, fingerspelled: entry.fingerspelled, start, end: t });
     prev = entry;
   }
-
-  t += LEAD_OUT;
-  frames.push({ time: t, right: REST, left: REST });
-  return { frames, segments, duration: t };
+  return t;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;

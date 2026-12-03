@@ -8,6 +8,7 @@
   <body>
     <main>
       <section id="stage">
+        <div id="video-stage" hidden></div>
         <div id="caption"></div>
       </section>
       <aside>
@@ -31,6 +32,15 @@
           <label>Speed <input id="speed" type="range" min="0.25" max="1.5" step="0.05" value="1" /></label>
           <button id="replay" disabled>↻ Replay</button>
         </div>
+        <div class="row">
+          <label>Signer
+            <select id="mode">
+              <option value="avatar">3D avatar</option>
+              <option value="video">Signer videos</option>
+            </select>
+          </label>
+        </div>
+        <p id="mode-note" class="note"></p>
         <details>
           <summary>Known signs (others are fingerspelled)</summary>
           <p id="vocab"></p>

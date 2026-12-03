@@ -14,6 +14,8 @@ import { Avatar } from "./avatar.ts";
 import { VrmAvatar, type Nmm } from "./vrmAvatar.ts";
 import { signGlosses } from "./lexicon.ts";
 import { extendTimeline, REST, sample, segmentAt, type Timeline } from "./timeline.ts";
+import { manifestGlosses, missingGlosses, parseManifest, planVideoSequence, type PlannedSegment, type SignManifest } from "./signvideo.ts";
+import { VideoPlayer } from "./videoplayer.ts";
 import "./style.css";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,7 +31,10 @@ const statusEl = $("status");
 const transcriptEl = $("transcript");
 const glossEl = $("gloss");
 const captionEl = $("caption");
-$("vocab").textContent = signGlosses().join(", ");
+const modeSel = $<HTMLSelectElement>("mode");
+const modeNote = $("mode-note");
+const vocabEl = $("vocab");
+vocabEl.textContent = signGlosses().join(", ");
 
 // ---- 3D scene ----
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -85,10 +90,32 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 // ---- Playback ----
+type Mode = "avatar" | "video";
+const MANIFEST_URL = "/signs/manifest.json";
+let mode: Mode = "avatar";
+let manifest: SignManifest | undefined;
 let timeline: Timeline | undefined;
 let playhead = 0;
 let last = performance.now();
 const nmmByItem = new Map<number, Nmm>();
+
+const videoPlayer = new VideoPlayer($("video-stage"), new URL(MANIFEST_URL, location.href).href, onVideoSegment);
+
+function onVideoSegment(seg: PlannedSegment | undefined) {
+  for (const chip of glossEl.children) {
+    const el = chip as HTMLElement;
+    const on = seg?.item === Number(el.dataset.item);
+    el.classList.toggle("active", on);
+    if (on && seg.kind !== "sign") el.classList.add(seg.kind);
+  }
+  captionEl.textContent = !seg
+    ? ""
+    : seg.kind === "spelled"
+      ? `${seg.label} (spelling)`
+      : seg.kind === "missing"
+        ? `${seg.label} (no video)`
+        : seg.label;
+}
 
 /** Facial marker for the sign at the playhead, held briefly across the gaps between signs. */
 function nmmAt(time: number): Nmm | undefined {
@@ -97,26 +124,32 @@ function nmmAt(time: number): Nmm | undefined {
 }
 
 const MAX_CHIPS = 40;
+const MAX_HISTORY = 50;
 let itemCount = 0;
+let history: TranslateResult[] = [];
 
 /** Replaces whatever is showing with a new translation. */
 function play(result: TranslateResult) {
   timeline = undefined;
   itemCount = 0;
+  history = [];
   nmmByItem.clear();
+  videoPlayer.stop();
   glossEl.replaceChildren();
   transcriptEl.textContent = "";
+  setStatus("");
   enqueue(result);
   if (!result.gloss.length) setStatus("Nothing to sign.");
 }
 
-/** Appends a translation to the signing queue; the avatar keeps going without restarting. */
+/** Appends a translation to the signing queue; the signer keeps going without restarting. */
 function enqueue(result: TranslateResult) {
   if (result.text) {
     const prev = transcriptEl.textContent === "—" ? "" : transcriptEl.textContent ?? "";
     transcriptEl.textContent = `${prev} ${result.text}`.trim().slice(-400);
   }
   if (!result.gloss.length) return;
+  history = [...history, result].slice(-MAX_HISTORY);
   const offset = itemCount;
   itemCount += result.gloss.length;
   result.signs?.forEach((s, i) => s.nmm && nmmByItem.set(offset + i, s.nmm));
@@ -135,11 +168,23 @@ function enqueue(result: TranslateResult) {
     }),
   );
   while (glossEl.children.length > MAX_CHIPS) glossEl.firstElementChild?.remove();
+  replayBtn.disabled = false;
 
+  if (mode === "video" && manifest) {
+    const plan = planVideoSequence(result.gloss, manifest, offset);
+    const missing = missingGlosses(plan);
+    if (missing.length) setStatus(`No signer video yet for: ${missing.join(", ")}`);
+    videoPlayer.enqueue(plan, Number(speed.value));
+    return;
+  }
   const next = extendTimeline(timeline, result.gloss, offset, playhead);
   timeline = next.timeline;
   if (next.restart) playhead = 0;
-  replayBtn.disabled = false;
+}
+
+/** Clears a "working…" status once a result has arrived, leaving any other message alone. */
+function doneWorking() {
+  if (statusEl.textContent?.endsWith("…") && !statusEl.classList.contains("error")) setStatus("");
 }
 
 /** Speeds playback up a little when the signer falls behind the speaker. */
@@ -148,6 +193,41 @@ function catchUp(): number {
   const backlog = timeline.duration - playhead;
   return backlog > 4 ? Math.min(1.5, 1 + (backlog - 4) / 8) : 1;
 }
+
+function setMode(next: Mode) {
+  mode = next;
+  localStorage.setItem("siglang.mode", next);
+  modeSel.value = next;
+  const video = next === "video";
+  $("video-stage").hidden = !video;
+  renderer.domElement.style.display = video ? "none" : "";
+  vocabEl.textContent = (video && manifest ? manifestGlosses(manifest) : signGlosses()).join(", ");
+  videoPlayer.stop();
+  timeline = undefined;
+  captionEl.textContent = "";
+  const shown = history;
+  if (shown.length) {
+    play(shown[0]);
+    for (const r of shown.slice(1)) enqueue(r);
+  }
+}
+
+modeSel.onchange = () => setMode(modeSel.value as Mode);
+speed.oninput = () => videoPlayer.setRate(Number(speed.value));
+
+fetch(MANIFEST_URL)
+  .then(async (r) => {
+    if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) throw new Error("no manifest");
+    const m = parseManifest(await r.json());
+    if (!m.clips.size) throw new Error("empty manifest");
+    manifest = m;
+    modeNote.textContent = `${m.clips.size} signs${m.signer ? ` · signer: ${m.signer}` : ""}. Words without a video show a text card.`;
+    if (localStorage.getItem("siglang.mode") === "video") setMode("video");
+  })
+  .catch(() => {
+    modeSel.options[1].disabled = true;
+    modeNote.textContent = "Signer videos: none yet. Add clips to web/public/signs/ (see README there).";
+  });
 
 function updateHighlight() {
   const seg = timeline && segmentAt(timeline, playhead);
@@ -168,13 +248,14 @@ function frame(now: number) {
     updateHighlight();
   }
   avatar.update(dt, timeline && playhead <= timeline.duration ? nmmAt(playhead) : undefined);
-  renderer.render(scene, camera);
+  if (mode === "avatar") renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 replayBtn.onclick = () => {
-  playhead = 0;
+  if (mode === "video") videoPlayer.replay();
+  else playhead = 0;
 };
 
 // ---- Input ----
@@ -192,7 +273,7 @@ textForm.onsubmit = async (e) => {
     const result = await translate(text);
     if (live) enqueue(result);
     else play(result);
-    setStatus("");
+    doneWorking();
   } catch (err) {
     setStatus(String(err), true);
   }
@@ -226,7 +307,7 @@ recordBtn.onclick = async () => {
     resetRecordBtn();
     setStatus("Transcribing and translating…");
     play(await rec.stop());
-    setStatus("");
+    doneWorking();
   } catch (err) {
     resetRecordBtn();
     setStatus(String(err), true);

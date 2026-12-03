@@ -3,7 +3,9 @@ import pytest
 from app.gloss import Sign
 from app.prompt import FEW_SHOTS
 from eval.metrics import aggregate, score_case
-from eval.run import fmt, load_cases, parse_signs
+from eval.run import HERE, fmt, load_cases, parse_signs
+
+HOLDOUT = HERE / "holdout.json"
 
 
 def test_parse_signs_and_fmt_roundtrip():
@@ -55,7 +57,12 @@ def test_cases_file_is_valid_and_disjoint_from_few_shots():
     cases = load_cases()
     assert len(cases) >= 30
     shots = {text.lower().strip() for text, _ in FEW_SHOTS}
-    for c in cases:
+    holdout = load_cases(path=HOLDOUT)
+    assert len(holdout) >= 10
+    dev_texts = {c["text"].lower().strip() for c in cases}
+    for c in cases + holdout:
         parse_signs(c["signs"])
         assert c["text"].lower().strip() not in shots, f"{c['id']} duplicates a few-shot example"
+    for c in holdout:
+        assert c["text"].lower().strip() not in dev_texts, f"{c['id']} duplicates a dev case"
     assert {t for c in cases for t in c["tags"]} >= {"question", "negation", "name", "time", "empty"}

@@ -4,34 +4,48 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.gloss import Sign, normalize_signs
+from app.gloss import Clause, Sign, normalize_gloss, signs_from_clauses
 from app.llm import LLMTranslator, Settings, TranslationError
 from app.main import create_app
 from app.prompt import FEW_SHOTS, build_messages
 from app.vocab import DEFAULT_LEXICON, load_vocabulary
 
 
-def test_normalize_signs():
-    raw = [
-        Sign(gloss="your", nmm="Brow-Down"),
-        Sign(gloss="name", nmm="wink"),
-        Sign(gloss="my-friend", nmm="brow-up"),
-        Sign(gloss="thank-you"),
-        Sign(gloss="i"),
-    ]
-    assert normalize_signs(raw) == [
-        Sign(gloss="YOU", nmm="brow-down"),
-        Sign(gloss="NAME"),
-        Sign(gloss="MY", nmm="brow-up"),
-        Sign(gloss="FRIEND", nmm="brow-up"),
-        Sign(gloss="THANK-YOU"),
+def test_markers_cover_every_sign_of_a_question():
+    wh = signs_from_clauses([Clause(kind="wh-question", glosses=["your", "name", "what"])])
+    assert wh == [Sign(gloss="YOU", nmm="brow-down"), Sign(gloss="NAME", nmm="brow-down"), Sign(gloss="WHAT", nmm="brow-down")]
+    yn = signs_from_clauses([Clause(kind="yn-question", glosses=["you", "my-friend"])])
+    assert [s.nmm for s in yn] == ["brow-up"] * 3 and [s.gloss for s in yn] == ["YOU", "MY", "FRIEND"]
+
+
+def test_statement_markers_and_aliases():
+    signs = signs_from_clauses(
+        [Clause(kind="statement", glosses=["yes", "i", "love", "my", "house", "not", "thank-you"]), Clause(kind="weird", glosses=["no"])]
+    )
+    assert signs == [
+        Sign(gloss="YES", nmm="head-nod"),
         Sign(gloss="ME"),
+        Sign(gloss="LOVE"),
+        Sign(gloss="MY"),
+        Sign(gloss="HOME"),
+        Sign(gloss="NOT", nmm="head-shake"),
+        Sign(gloss="THANK-YOU"),
+        Sign(gloss="NO", nmm="head-shake"),
     ]
 
 
-def test_few_shots_are_already_normalized():
-    for spoken, signs in FEW_SHOTS:
-        assert normalize_signs(signs) == signs, spoken
+def test_negation_keeps_head_shake_inside_a_question():
+    signs = signs_from_clauses([Clause(kind="yn-question", glosses=["you", "want", "not"])])
+    assert [s.nmm for s in signs] == ["brow-up", "brow-up", "head-shake"]
+
+
+def test_few_shots_are_normalized_and_consistent():
+    for spoken, clauses in FEW_SHOTS:
+        for clause in clauses:
+            assert clause.kind in {"statement", "wh-question", "yn-question"}, spoken
+            assert clause.glosses == [g for raw in clause.glosses for g in normalize_gloss(raw)], spoken
+            if clause.kind == "wh-question":
+                assert clause.glosses[-1] in {"WHAT", "WHERE", "HOW", "WHO", "WHY", "WHEN"}, spoken
 
 
 def test_build_messages_layout():
@@ -39,8 +53,8 @@ def test_build_messages_layout():
     assert len(msgs) == 2 + 2 * len(FEW_SHOTS)
     assert msgs[0]["role"] == "system" and "NAME, YOU" in msgs[0]["content"]
     assert msgs[-1] == {"role": "user", "content": "hi there"}
-    assert json.loads(msgs[2]["content"]) == {"signs": [{"gloss": "HELLO"}, {"gloss": "MY"}, {"gloss": "NAME"}, {"gloss": "JESSE"}]}
-    assert json.loads(msgs[-2]["content"]) == {"signs": []}
+    assert json.loads(msgs[2]["content"]) == {"clauses": [{"kind": "statement", "glosses": ["HELLO", "MY", "NAME", "JESSE"]}]}
+    assert json.loads(msgs[-2]["content"]) == {"clauses": []}
 
 
 def test_vocabulary_comes_from_the_lexicon():
@@ -51,7 +65,24 @@ def test_vocabulary_comes_from_the_lexicon():
 
 
 def test_missing_lexicon_gives_empty_vocabulary(tmp_path):
-    assert load_vocabulary(tmp_path / "nope.ts") == []
+    assert load_vocabulary(tmp_path / "nope.ts", tmp_path / "nope.json") == []
+
+
+def test_vocabulary_includes_signer_video_glosses(tmp_path):
+    lexicon = tmp_path / "lexicon.ts"
+    lexicon.write_text('{ gloss: "HELLO", duration: 1 }, { gloss: "NOT", duration: 1 }', encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"clips": {"not": {"src": "n.mp4"}, "WHO": {"src": "w.mp4"}}, "letters": {"A": {"src": "a.mp4"}}}', encoding="utf-8")
+    assert load_vocabulary(lexicon, manifest) == ["HELLO", "NOT", "WHO"]
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", '{"clips": 5}', '{"clips": null}'])
+def test_bad_manifest_is_ignored(tmp_path, content):
+    lexicon = tmp_path / "lexicon.ts"
+    lexicon.write_text('{ gloss: "HELLO" }', encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(content, encoding="utf-8")
+    assert load_vocabulary(lexicon, manifest) == ["HELLO"]
 
 
 class FakeClient:
@@ -70,12 +101,17 @@ class FakeClient:
 SETTINGS = Settings("https://x", "k", "v", "gpt")
 
 
-async def test_llm_translator_parses_and_normalizes():
-    client = FakeClient('{"signs":[{"gloss":"you","nmm":"brow-down"},{"gloss":"what","nmm":"brow-down"}]}')
+async def test_llm_translator_parses_clauses_and_derives_markers():
+    client = FakeClient('{"clauses":[{"kind":"statement","glosses":["me","love"]},{"kind":"wh-question","glosses":["you","what"]}]}')
     tr = LLMTranslator(SETTINGS, ["YOU"], client=client)
-    assert await tr.translate("What about you?") == [Sign(gloss="YOU", nmm="brow-down"), Sign(gloss="WHAT", nmm="brow-down")]
+    assert await tr.translate("I love. What about you?") == [
+        Sign(gloss="ME"),
+        Sign(gloss="LOVE"),
+        Sign(gloss="YOU", nmm="brow-down"),
+        Sign(gloss="WHAT", nmm="brow-down"),
+    ]
     call = client.calls[0]
-    assert call["model"] == "gpt" and call["temperature"] == 0 and call["messages"][-1]["content"] == "What about you?"
+    assert call["model"] == "gpt" and call["temperature"] == 0 and call["messages"][-1]["content"] == "I love. What about you?"
 
 
 async def test_llm_translator_skips_blank_input():

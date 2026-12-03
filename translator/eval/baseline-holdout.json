@@ -1,0 +1,259 @@
+{
+  "model": "gpt-4.1-mini",
+  "overall": {
+    "cases": 15,
+    "exact_gloss": 1.0,
+    "exact_full": 1.0,
+    "gloss_sim": 1.0,
+    "nmm_acc": 1.0
+  },
+  "results": [
+    {
+      "id": "h-wh-where-family",
+      "tags": [
+        "question",
+        "wh"
+      ],
+      "text": "Where is your family?",
+      "expected": "YOU[brow-down] FAMILY[brow-down] WHERE[brow-down]",
+      "got": "YOU[brow-down] FAMILY[brow-down] WHERE[brow-down]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-wh-where-name",
+      "tags": [
+        "question",
+        "wh"
+      ],
+      "text": "Where is my friend Peter?",
+      "expected": "MY[brow-down] FRIEND[brow-down] PETER[brow-down] WHERE[brow-down]",
+      "got": "MY[brow-down] FRIEND[brow-down] PETER[brow-down] WHERE[brow-down]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-wh-what-drink",
+      "tags": [
+        "question",
+        "wh"
+      ],
+      "text": "What do you want to drink?",
+      "expected": "YOU[brow-down] WANT[brow-down] DRINK[brow-down] WHAT[brow-down]",
+      "got": "YOU[brow-down] WANT[brow-down] DRINK[brow-down] WHAT[brow-down]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-wh-how-school",
+      "tags": [
+        "question",
+        "wh"
+      ],
+      "text": "How is your school?",
+      "expected": "YOU[brow-down] SCHOOL[brow-down] HOW[brow-down]",
+      "got": "YOU[brow-down] SCHOOL[brow-down] HOW[brow-down]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-yn-home",
+      "tags": [
+        "question",
+        "yn"
+      ],
+      "text": "Are you going home?",
+      "expected": "YOU[brow-up] GO[brow-up] HOME[brow-up]",
+      "got": "YOU[brow-up] GO[brow-up] HOME[brow-up]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-yn-eat",
+      "tags": [
+        "question",
+        "yn"
+      ],
+      "text": "Do you want food?",
+      "expected": "YOU[brow-up] WANT[brow-up] EAT[brow-up]",
+      "got": "YOU[brow-up] WANT[brow-up] EAT[brow-up]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-neg-drink",
+      "tags": [
+        "negation"
+      ],
+      "text": "I don't drink water",
+      "expected": "ME DRINK NOT[head-shake] WATER",
+      "got": "ME DRINK NOT[head-shake] WATER",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-neg-love",
+      "tags": [
+        "negation"
+      ],
+      "text": "I don't love my school",
+      "expected": "ME LOVE NOT[head-shake] MY SCHOOL",
+      "got": "ME LOVE NOT[head-shake] MY SCHOOL",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-neg-come",
+      "tags": [
+        "negation"
+      ],
+      "text": "You don't come home",
+      "expected": "YOU COME NOT[head-shake] HOME",
+      "got": "YOU COME NOT[head-shake] HOME",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-neg-no",
+      "tags": [
+        "negation"
+      ],
+      "text": "No, I am not deaf",
+      "expected": "NO[head-shake] ME DEAF NOT[head-shake]",
+      "got": "NO[head-shake] ME DEAF NOT[head-shake]",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-vocab-house",
+      "tags": [
+        "vocab"
+      ],
+      "text": "I love my house",
+      "expected": "ME LOVE MY HOME",
+      "got": "ME LOVE MY HOME",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-vocab-food",
+      "tags": [
+        "vocab"
+      ],
+      "text": "I want food",
+      "expected": "ME WANT EAT",
+      "got": "ME WANT EAT",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-vocab-hello",
+      "tags": [
+        "vocab",
+        "greeting"
+      ],
+      "text": "Hi, my friend",
+      "expected": "HELLO MY FRIEND",
+      "got": "HELLO MY FRIEND",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-time",
+      "tags": [
+        "time"
+      ],
+      "text": "Tomorrow I will go to school",
+      "expected": "TOMORROW ME GO SCHOOL",
+      "got": "TOMORROW ME GO SCHOOL",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    },
+    {
+      "id": "h-empty",
+      "tags": [
+        "empty"
+      ],
+      "text": "uh",
+      "expected": "(none)",
+      "got": "(none)",
+      "error": null,
+      "score": {
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
+      }
+    }
+  ]
+}

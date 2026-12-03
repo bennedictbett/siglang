@@ -2,10 +2,10 @@
   "model": "gpt-4.1-mini",
   "overall": {
     "cases": 33,
-    "exact_gloss": 0.9090909090909091,
-    "exact_full": 0.8787878787878788,
-    "gloss_sim": 0.9741221741221741,
-    "nmm_acc": 0.9383838383838383
+    "exact_gloss": 1.0,
+    "exact_full": 1.0,
+    "gloss_sim": 1.0,
+    "nmm_acc": 1.0
   },
   "results": [
     {
@@ -289,13 +289,13 @@
       ],
       "text": "Where is my friend?",
       "expected": "MY[brow-down] FRIEND[brow-down] WHERE[brow-down]",
-      "got": "MY FRIEND WHERE[brow-down]",
+      "got": "MY[brow-down] FRIEND[brow-down] WHERE[brow-down]",
       "error": null,
       "score": {
         "exact_gloss": true,
-        "exact_full": false,
+        "exact_full": true,
         "gloss_sim": 1.0,
-        "nmm_acc": 0.3333333333333333
+        "nmm_acc": 1.0
       }
     },
     {
@@ -306,13 +306,13 @@
       ],
       "text": "Where is your house?",
       "expected": "YOU[brow-down] HOME[brow-down] WHERE[brow-down]",
-      "got": "YOU[brow-down] HOUSE[brow-down]",
+      "got": "YOU[brow-down] HOME[brow-down] WHERE[brow-down]",
       "error": null,
       "score": {
-        "exact_gloss": false,
-        "exact_full": false,
-        "gloss_sim": 0.4,
-        "nmm_acc": 0.3333333333333333
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
       }
     },
     {
@@ -441,13 +441,13 @@
       ],
       "text": "I don't love school",
       "expected": "ME LOVE NOT[head-shake] SCHOOL",
-      "got": "ME LOVE[head-shake] SCHOOL",
+      "got": "ME LOVE NOT[head-shake] SCHOOL",
       "error": null,
       "score": {
-        "exact_gloss": false,
-        "exact_full": false,
-        "gloss_sim": 0.8571428571428571,
-        "nmm_acc": 0.5
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
       }
     },
     {
@@ -473,13 +473,13 @@
       ],
       "text": "No, I don't want food",
       "expected": "NO[head-shake] ME WANT NOT[head-shake] EAT",
-      "got": "ME WANT NOT[head-shake] EAT",
+      "got": "NO[head-shake] ME WANT NOT[head-shake] EAT",
       "error": null,
       "score": {
-        "exact_gloss": false,
-        "exact_full": false,
-        "gloss_sim": 0.8888888888888888,
-        "nmm_acc": 0.8
+        "exact_gloss": true,
+        "exact_full": true,
+        "gloss_sim": 1.0,
+        "nmm_acc": 1.0
       }
     },
     {

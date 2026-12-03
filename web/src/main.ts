@@ -203,6 +203,7 @@ function setMode(next: Mode) {
   renderer.domElement.style.display = video ? "none" : "";
   vocabEl.textContent = (video && manifest ? manifestGlosses(manifest) : signGlosses()).join(", ");
   videoPlayer.stop();
+  if (video && manifest) videoPlayer.prefetch([...manifest.clips.values(), ...manifest.letters.values()]);
   timeline = undefined;
   captionEl.textContent = "";
   const shown = history;

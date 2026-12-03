@@ -45,7 +45,10 @@ recorded clips of a real signer back to back, one per gloss. Every sign is exact
 Put clips and a `manifest.json` in `web/public/signs/` (format and recording tips in
 [`web/public/signs/README.md`](web/public/signs/README.md)). The mode is disabled until a manifest exists.
 Unknown words are fingerspelled from letter clips if provided, otherwise shown as a text card.
-The translator's vocabulary includes every gloss in the manifest. To try the player before real footage
+The translator's vocabulary includes every gloss in the manifest. Set `SIGNER_VIDEO_ONLY=1` to offer the model
+only glosses that have a clip (and tell it to rephrase into them), so less gets fingerspelled; names and numbers
+still are. It falls back to the full vocabulary if no manifest exists, and the eval honours the same setting, so
+compare against baselines only with it off. To try the player before real footage
 exists, `python tools/make_demo_clips.py` generates labelled placeholder clips (needs `ffmpeg`).
 
 Translation eval (calls Azure, needs the same `.env`): `cd translator && python -m eval.run`. It scores `eval/cases.json` against the live prompt/model and compares with `eval/baseline.json`; `--cases eval/holdout.json` runs the held-out set. Use `--tag question` for a subset, `--fail-under 0.9` to gate on `exact_full`, and `--update-baseline` to accept a run. The expected answers are not signer-verified.
@@ -64,6 +67,7 @@ The Python service reads the same `server/.env` (a `translator/.env` takes prece
 | `TRANSCRIBE_LANGUAGE` | optional ISO code, e.g. `en` or `sw` |
 | `TRANSLATOR_URL` | Python translator, e.g. `http://127.0.0.1:8000`. Empty = word-rule translator only |
 | `LEXICON_PATH` | optional; sign lexicon the Python service reads its vocabulary from (default `web/src/lexicon.ts`) |
+| `SIGNER_VIDEO_ONLY` | optional; `1` limits the translator's vocabulary to glosses with a signer video clip (see Signer videos mode) |
 
 If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server uses the word-rule translator in `server/translate.go`.
 
@@ -90,6 +94,7 @@ If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server us
 | `web/public/avatar.vrm` | The signer avatar (made in VRoid Studio). Replace it to change the character; keep full finger bones |
 | `web/src/signvideo.ts` | Signer-video manifest parsing and gloss → clip planning (pure, unit tested in `web/test/`) |
 | `web/src/videoplayer.ts` | Plays planned clips back to back with two alternating `<video>` elements; supports appending for live mode |
+| `web/src/clipcache.ts` | Downloads clips ahead of time (the whole manifest when Signer videos is selected, and each plan as it arrives) and serves them as blob URLs, so the first clip starts without a network wait; unit tested |
 | `web/public/signs/` | Signer clips + `manifest.json` (git-ignored; see its README and `manifest.example.json`) |
 | `tools/make_demo_clips.py` | Generates labelled placeholder clips for testing the player |
 | `web/src/main.ts` | UI, recording, playback |

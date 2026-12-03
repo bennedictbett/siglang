@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from .gloss import Sign
 from .llm import LLMTranslator, TranslationError, Translator, load_settings
-from .vocab import load_vocabulary
+from .vocab import resolve_vocabulary
 
 log = logging.getLogger("translator")
 
@@ -27,9 +27,14 @@ def default_translator() -> Translator | None:
     if not settings.configured:
         log.warning("Azure OpenAI is not configured (AZURE_OPENAI_*); /translate will return 503")
         return None
-    vocabulary = load_vocabulary()
-    log.info("translator: Azure OpenAI %r, %d vocabulary glosses", settings.deployment, len(vocabulary))
-    return LLMTranslator(settings, vocabulary)
+    vocabulary, strict = resolve_vocabulary()
+    log.info(
+        "translator: Azure OpenAI %r, %d vocabulary glosses%s",
+        settings.deployment,
+        len(vocabulary),
+        " (signer videos only)" if strict else "",
+    )
+    return LLMTranslator(settings, vocabulary, strict=strict)
 
 
 def create_app(translator: Translator | None = None) -> FastAPI:

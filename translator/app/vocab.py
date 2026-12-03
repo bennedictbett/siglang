@@ -35,8 +35,27 @@ def _manifest_glosses(path: Path) -> set[str]:
         return set()
 
 
-def load_vocabulary(lexicon: Path | None = None, manifest: Path | None = None) -> list[str]:
+def video_only_requested() -> bool:
+    return os.environ.get("SIGNER_VIDEO_ONLY", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_vocabulary(
+    lexicon: Path | None = None, manifest: Path | None = None, video_only: bool | None = None
+) -> tuple[list[str], bool]:
+    """Returns (vocabulary, strict). Strict means only glosses with a signer video are offered, so the
+    translator should rephrase into them rather than spell. Without a usable manifest it falls back to everything."""
     lexicon = lexicon or Path(os.environ.get("LEXICON_PATH") or DEFAULT_LEXICON)
     manifest = manifest or Path(os.environ.get("VIDEO_MANIFEST_PATH") or DEFAULT_MANIFEST)
-    return sorted(_lexicon_glosses(lexicon) | _manifest_glosses(manifest))
+    video = _manifest_glosses(manifest)
+    if video_only is None:
+        video_only = video_only_requested()
+    if video_only:
+        if video:
+            return sorted(video), True
+        log.warning("SIGNER_VIDEO_ONLY is set but no signer-video glosses were found at %s; using the full vocabulary", manifest)
+    return sorted(_lexicon_glosses(lexicon) | video), False
+
+
+def load_vocabulary(lexicon: Path | None = None, manifest: Path | None = None, video_only: bool | None = None) -> list[str]:
+    return resolve_vocabulary(lexicon, manifest, video_only)[0]
 

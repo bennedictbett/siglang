@@ -22,7 +22,7 @@ from pathlib import Path
 
 from app.gloss import Sign
 from app.llm import LLMTranslator, TranslationError, load_settings
-from app.vocab import load_vocabulary
+from app.vocab import resolve_vocabulary
 
 from .metrics import CaseScore, aggregate, score_case
 
@@ -130,7 +130,8 @@ async def main_async(args: argparse.Namespace) -> int:
         print("no cases selected", file=sys.stderr)
         return 2
 
-    translator = LLMTranslator(settings, load_vocabulary())
+    vocabulary, strict = resolve_vocabulary()
+    translator = LLMTranslator(settings, vocabulary, strict=strict)
     sem = asyncio.Semaphore(args.concurrency)
     started = time.time()
     results = await asyncio.gather(*(run_case(translator, c, sem) for c in cases))

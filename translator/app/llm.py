@@ -50,9 +50,12 @@ def load_settings() -> Settings:
 
 
 class LLMTranslator:
-    def __init__(self, settings: Settings, vocabulary: list[str], client: AsyncAzureOpenAI | None = None):
+    def __init__(
+        self, settings: Settings, vocabulary: list[str], client: AsyncAzureOpenAI | None = None, strict: bool = False
+    ):
         self.deployment = settings.deployment
         self.vocabulary = vocabulary
+        self.strict = strict
         self.client = client or AsyncAzureOpenAI(
             azure_endpoint=settings.endpoint,
             api_key=settings.api_key,
@@ -67,7 +70,7 @@ class LLMTranslator:
         try:
             resp = await self.client.chat.completions.create(
                 model=self.deployment,
-                messages=build_messages(self.vocabulary, text),
+                messages=build_messages(self.vocabulary, text, self.strict),
                 temperature=0,
                 response_format={"type": "json_object"},
             )

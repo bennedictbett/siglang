@@ -7,6 +7,7 @@ server/server
 __pycache__/
 .pytest_cache/
 translator/eval/results/
+translator/eval/review-*.csv
 
 # Signer videos and their manifest: hosting (LFS/object storage) is undecided
 web/public/signs/*

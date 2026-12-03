@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 from app.gloss import Clause, Sign, normalize_gloss, signs_from_clauses
 from app.llm import LLMTranslator, Settings, TranslationError
 from app.main import create_app
-from app.prompt import FEW_SHOTS, build_messages
-from app.vocab import DEFAULT_LEXICON, load_vocabulary
+from app.prompt import FEW_SHOTS, STRICT_VOCABULARY_RULE, build_messages
+from app.vocab import DEFAULT_LEXICON, load_vocabulary, resolve_vocabulary
 
 
 def test_markers_cover_every_sign_of_a_question():
@@ -83,6 +83,47 @@ def test_bad_manifest_is_ignored(tmp_path, content):
     manifest = tmp_path / "manifest.json"
     manifest.write_text(content, encoding="utf-8")
     assert load_vocabulary(lexicon, manifest) == ["HELLO"]
+
+
+def _vocab_files(tmp_path, manifest_content='{"clips": {"WHO": {"src": "w.mp4"}, "NOT": {"src": "n.mp4"}}}'):
+    lexicon = tmp_path / "lexicon.ts"
+    lexicon.write_text('{ gloss: "HELLO" }, { gloss: "NOT" }', encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    if manifest_content is not None:
+        manifest.write_text(manifest_content, encoding="utf-8")
+    return lexicon, manifest
+
+
+def test_video_only_vocabulary_drops_avatar_only_glosses(tmp_path):
+    lexicon, manifest = _vocab_files(tmp_path)
+    assert resolve_vocabulary(lexicon, manifest, video_only=True) == (["NOT", "WHO"], True)
+    assert resolve_vocabulary(lexicon, manifest, video_only=False) == (["HELLO", "NOT", "WHO"], False)
+
+
+def test_video_only_without_manifest_falls_back_to_everything(tmp_path):
+    lexicon, manifest = _vocab_files(tmp_path, manifest_content=None)
+    assert resolve_vocabulary(lexicon, manifest, video_only=True) == (["HELLO", "NOT"], False)
+    lexicon, manifest = _vocab_files(tmp_path, manifest_content='{"clips": {}}')
+    assert resolve_vocabulary(lexicon, manifest, video_only=True) == (["HELLO", "NOT"], False)
+
+
+@pytest.mark.parametrize("value,expected", [("1", True), ("true", True), ("ON", True), ("", False), ("0", False), ("no", False)])
+def test_video_only_env_switch(tmp_path, monkeypatch, value, expected):
+    lexicon, manifest = _vocab_files(tmp_path)
+    monkeypatch.setenv("SIGNER_VIDEO_ONLY", value)
+    assert resolve_vocabulary(lexicon, manifest)[1] is expected
+
+
+def test_strict_rule_is_only_added_when_asked():
+    assert STRICT_VOCABULARY_RULE not in build_messages(["A"], "hi")[0]["content"]
+    strict = build_messages(["A"], "hi", strict=True)
+    assert STRICT_VOCABULARY_RULE in strict[0]["content"] and len(strict) == len(build_messages(["A"], "hi"))
+
+
+async def test_llm_translator_passes_strict_to_the_prompt():
+    client = FakeClient('{"clauses": []}')
+    await LLMTranslator(SETTINGS, ["A"], client=client, strict=True).translate("hello")
+    assert STRICT_VOCABULARY_RULE in client.calls[0]["messages"][0]["content"]
 
 
 class FakeClient:

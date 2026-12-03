@@ -1,4 +1,5 @@
-import type { PlannedSegment } from "./signvideo.ts";
+import { ClipCache } from "./clipcache.ts";
+import type { PlannedSegment, VideoClip } from "./signvideo.ts";
 
 const MISSING_CARD_SECONDS = 0.9;
 const END_EPSILON = 0.03;
@@ -44,6 +45,7 @@ export class VideoPlayer {
   private readonly card: HTMLDivElement;
   private readonly baseUrl: string;
   private readonly onSegment: (seg: PlannedSegment | undefined) => void;
+  private readonly cache = new ClipCache();
   private active = 0;
   private plan: PlannedSegment[] = [];
   private rate = 1;
@@ -71,8 +73,14 @@ export class VideoPlayer {
     container.appendChild(this.card);
   }
 
+  /** Downloads clips in the background so the first signs of a sentence start without a wait. */
+  prefetch(clips: VideoClip[]) {
+    void this.cache.warm(clips.map((c) => new URL(c.src, this.baseUrl).href));
+  }
+
   play(plan: PlannedSegment[], rate: number) {
     this.stop();
+    this.warmPlan(plan);
     this.plan = plan;
     this.rate = rate;
     this.idle = false;
@@ -83,6 +91,7 @@ export class VideoPlayer {
   /** Adds segments after the current ones; starts them right away if the player had run out. */
   enqueue(plan: PlannedSegment[], rate: number) {
     if (!plan.length) return;
+    this.warmPlan(plan);
     this.setRate(rate);
     const from = this.plan.length;
     this.plan = [...this.plan, ...plan];
@@ -116,6 +125,19 @@ export class VideoPlayer {
     return seg.clip && new URL(seg.clip.src, this.baseUrl).href;
   }
 
+  /** Starts downloading every clip of a plan at once; the first clip gets a head start. */
+  private warmPlan(plan: PlannedSegment[]) {
+    for (const seg of plan) {
+      const url = this.url(seg);
+      if (url) void this.cache.get(url);
+    }
+  }
+
+  /** Loads the clip from the cache (or the network on a miss) into `video`, seeked to `start`. */
+  private async load(video: HTMLVideoElement, url: string, start: number): Promise<boolean> {
+    return prepare(video, await this.cache.get(url), start);
+  }
+
   private preloadNext(index: number) {
     const seg = this.plan[index];
     const url = seg && this.url(seg);
@@ -124,7 +146,7 @@ export class VideoPlayer {
       return;
     }
     const standby = this.videos[1 - this.active];
-    this.preloaded = { index, ready: prepare(standby, url, seg.clip.start) };
+    this.preloaded = { index, ready: this.load(standby, url, seg.clip.start) };
   }
 
   private showCard(seg: PlannedSegment, run: number, next: number) {
@@ -153,7 +175,7 @@ export class VideoPlayer {
 
     const standby = this.videos[1 - this.active];
     const ready =
-      this.preloaded?.index === index ? this.preloaded.ready : prepare(standby, url, seg.clip.start);
+      this.preloaded?.index === index ? this.preloaded.ready : this.load(standby, url, seg.clip.start);
     const ok = await ready;
     if (run !== this.run) return;
     if (!ok) {

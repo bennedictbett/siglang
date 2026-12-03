@@ -37,6 +37,13 @@ Grammar
 
 Vocabulary: {vocabulary}"""
 
+# Added only when the vocabulary is limited to signs that have a real signer video.
+STRICT_VOCABULARY_RULE = """
+
+Vocabulary is limited to signs recorded by a real signer, and every spelled word is slower and less natural.
+- Rephrase with vocabulary signs whenever the meaning is preserved (e.g. "buy" -> a vocabulary sign for the same idea if there is one).
+- Only names and numbers, or words with no vocabulary sign of the same meaning, may stay outside the vocabulary."""
+
 Shot = tuple[str, list[Clause]]
 
 
@@ -65,9 +72,10 @@ FEW_SHOTS: list[Shot] = [
 ]
 
 
-def build_messages(vocabulary: list[str], text: str) -> list[dict[str, str]]:
+def build_messages(vocabulary: list[str], text: str, strict: bool = False) -> list[dict[str, str]]:
     """System prompt, few-shot turns, then the user text."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT.format(vocabulary=", ".join(vocabulary))}]
+    system = SYSTEM_PROMPT.format(vocabulary=", ".join(vocabulary)) + (STRICT_VOCABULARY_RULE if strict else "")
+    messages = [{"role": "system", "content": system}]
     for spoken, clauses in FEW_SHOTS:
         payload = {"clauses": [c.model_dump() for c in clauses]}
         messages.append({"role": "user", "content": spoken})

@@ -53,6 +53,8 @@ exists, `python tools/make_demo_clips.py` generates labelled placeholder clips (
 
 Translation eval (calls Azure, needs the same `.env`): `cd translator && python -m eval.run`. It scores `eval/cases.json` against the live prompt/model and compares with `eval/baseline.json`; `--cases eval/holdout.json` runs the held-out set. Use `--tag question` for a subset, `--fail-under 0.9` to gate on `exact_full`, and `--update-baseline` to accept a run. The expected answers are not signer-verified.
 
+**Signer review.** `python -m eval.review export` writes `eval/review-cases.csv` (`--cases eval/holdout.json` for the held-out set, `--only-unreviewed` to skip finished cases). A signer opens it in Excel or Google Sheets and, per row, either types the right sequence into `corrected_signs` (same notation as `current_signs`, e.g. `YOU[brow-down] NAME[brow-down] WHAT[brow-down]`; `(none)` for nothing) or writes `yes` in `reviewed` to confirm the current one. `python -m eval.review import <sheet.csv> [--dry-run]` validates every row, then updates the case file and sets `"reviewed": true`; if any row is invalid nothing is written. `python -m eval.run --reviewed-only` then scores only confirmed cases (it refuses `--update-baseline` in that mode), and every run prints how many selected cases are reviewed. Keep the sheet's `id`/`text` columns untouched.
+
 ## Configuration (`server/.env`, never commit it)
 
 The Python service reads the same `server/.env` (a `translator/.env` takes precedence if present).
@@ -84,7 +86,7 @@ If `TRANSLATOR_URL` is empty, or the service is down or errors, the Go server us
 | `translator/app/prompt.py` | KSL gloss system prompt and few-shot examples. The model returns clauses (`statement`, `wh-question`, `yn-question`) with glosses; it does not place markers |
 | `translator/app/gloss.py`, `vocab.py` | Derives non-manual markers (`brow-down`, `brow-up`, `head-shake`, `head-nod`) from clause kinds, gloss aliases (`HOUSE`→`HOME`); vocabulary parsed from `web/src/lexicon.ts` |
 | `translator/app/llm.py` | Azure OpenAI chat client, settings, error wrapping |
-| `translator/eval/` | Eval harness: `cases.json` (dev set), `holdout.json` (held-out, don't tune against it), `metrics.py`, `run.py`, `baseline*.json` |
+| `translator/eval/` | Eval harness: `cases.json` (dev set), `holdout.json` (held-out, don't tune against it), `metrics.py`, `run.py`, `review.py` (signer review sheet export/import), `baseline*.json` |
 | `web/src/types.ts` | **Sign data format** (`SignClip`, `Keyframe`, `HandPose`, `Handshape`) |
 | `web/src/handshapes.ts` | Handshape library (finger curls, thumb, spread) |
 | `web/src/lexicon.ts` | Sign clips per gloss + fingerspelling; `registerSigns()` to load more |
